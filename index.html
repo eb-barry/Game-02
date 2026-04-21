@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#0a0a2a">
+  <title>銀河護衛 - 體感控制版</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { overflow: hidden; background: #0a0a2a; touch-action: none; user-select: none; font-family: "Microsoft JhengHei", sans-serif; }
+    canvas { display: block; }
+    
+    #permission-screen {
+      position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+      background: radial-gradient(circle at center, #1a1a4e 0%, #0a0a2a 100%);
+      display: flex; flex-direction: column; justify-content: center; align-items: center;
+      z-index: 9999; color: #fff; text-align: center; padding: 30px;
+    }
+    #permission-title { font-size: 28px; margin-bottom: 20px; color: #33ff33; }
+    #permission-text { font-size: 16px; margin-bottom: 30px; line-height: 1.6; color: rgba(255,255,255,0.8); }
+    #permission-btn {
+      padding: 18px 50px; font-size: 20px; font-weight: bold;
+      background: linear-gradient(135deg, #33ff33, #00aa00);
+      color: #000; border: none; border-radius: 12px;
+      cursor: pointer; box-shadow: 0 0 20px rgba(51,255,51,0.5);
+    }
+    #permission-btn:active { transform: scale(0.95); }
+    
+    #tilt-indicator {
+      position: absolute; top: 80px; left: 12px;
+      color: rgba(255,255,255,0.6); font-size: 12px;
+      z-index: 5; pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <!-- 權限請求畫面 -->
+  <div id="permission-screen">
+    <div id="permission-title"> 體感控制模式</div>
+    <div id="permission-text">
+      本遊戲需要使用手機陀螺儀<br>
+      請點擊下方按鈕授權<br>
+      <br>
+      📱 傾斜手機控制戰機移動<br>
+      🔄 自動射擊
+    </div>
+    <button id="permission-btn">開始遊戲</button>
+  </div>
+
+  <canvas id="game"></canvas>
+  <div id="tilt-indicator">
+    傾斜角度: X <span id="tilt-x">0</span>° | Y <span id="tilt-y">0</span>°
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const permissionScreen = document.getElementById('permission-screen');
+    const permissionBtn = document.getElementById('permission-btn');
+    const tiltXEl = document.getElementById('tilt-x');
+    const tiltYEl = document.getElementById('tilt-y');
+
+    let gameStarted = false;
+    let playerX = 0, playerY = 0;
+    const playerW = 60, playerH = 50;
+    
+    // 傾斜控制參數
+    let tiltX = 0; // gamma (左右傾斜)
+    let tiltY = 0; // beta (前後傾斜)
+    const sensitivity = 2.5; // 靈敏度
+
+    // 初始化 Canvas
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+      playerX = canvas.width / 2;
+      playerY = canvas.height - 100;
+    }
+    resize();
+    window.addEventListener('resize', resize);
+
+    // 🎯 處理裝置朝向事件
+    function handleOrientation(event) {
+      // gamma: 左右傾斜 (-90 到 90)
+      // beta: 前後傾斜 (-180 到 180)
+      tiltX = event.gamma || 0;
+      tiltY = event.beta || 0;
+      
+      // 更新顯示
+      tiltXEl.textContent = tiltX.toFixed(1);
+      tiltYEl.textContent = tiltY.toFixed(1);
+    }
+
+    // 🔐 請求權限並啟動遊戲（iOS 13+）
+    async function requestPermissionAndStart() {
+      try {
+        // 檢查是否為 iOS 13+
+        if (typeof DeviceOrientationEvent !== 'undefined' && 
+            typeof DeviceOrientationEvent.requestPermission === 'function') {
+          
+          const permission = await DeviceOrientationEvent.requestPermission();
+          
+          if (permission === 'granted') {
+            window.addEventListener('deviceorientation', handleOrientation);
+            startGame();
+          } else {
+            alert('需要陀螺儀權限才能玩遊戲！');
+          }
+        } else {
+          // 非 iOS 13+ 裝置（Android 或舊版 iOS）
+          window.addEventListener('deviceorientation', handleOrientation);
+          startGame();
+        }
+      } catch (error) {
+        console.error('權限請求失敗:', error);
+        alert('無法存取陀螺儀，請檢查瀏覽器設定');
+      }
+    }
+
+    // 🚀 啟動遊戲
+    function startGame() {
+      gameStarted = true;
+      permissionScreen.style.display = 'none';
+      gameLoop();
+    }
+
+    permissionBtn.addEventListener('click', requestPermissionAndStart);
+
+    // 🎮 遊戲主迴圈
+    function gameLoop() {
+      if (!gameStarted) return;
+      
+      update();
+      draw();
+      requestAnimationFrame(gameLoop);
+    }
+
+    // 更新遊戲狀態
+    function update() {
+      // 根據傾斜角度移動戰機
+      playerX += tiltX * sensitivity;
+      playerY += tiltY * sensitivity * 0.5; // 前後移動較慢
+      
+      // 邊界限制
+      playerX = Math.max(playerW/2, Math.min(canvas.width - playerW/2, playerX));
+      playerY = Math.max(canvas.height * 0.4, Math.min(canvas.height - 30, playerY));
+      
+      // 這裡可以加入更多遊戲邏輯（射擊、碰撞檢測等）
+    }
+
+    // 繪製遊戲畫面
+    function draw() {
+      // 清空畫面
+      ctx.fillStyle = '#0a0a2a';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      
+      // 繪製星空背景
+      for (let i = 0; i < 50; i++) {
+        const x = (i * 137.5) % canvas.width;
+        const y = (i * 71.3) % canvas.height;
+        ctx.fillStyle = `rgba(255, 255, 255, ${0.3 + (i % 5) * 0.1})`;
+        ctx.beginPath();
+        ctx.arc(x, y, 1 + (i % 3), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      
+      // 繪製戰機
+      ctx.save();
+      ctx.translate(playerX, playerY);
+      
+      // 根據傾斜角度旋轉戰機
+      const rotation = (tiltX * Math.PI) / 180;
+      ctx.rotate(rotation * 0.3); // 輕微旋轉效果
+      
+      // 戰機本體
+      ctx.fillStyle = '#444';
+      ctx.beginPath();
+      ctx.moveTo(0, -playerH/2);
+      ctx.lineTo(playerW/2, playerH/2);
+      ctx.lineTo(0, playerH/2 - 10);
+      ctx.lineTo(-playerW/2, playerH/2);
+      ctx.closePath();
+      ctx.fill();
+      
+      // 戰機噴射火焰
+      ctx.fillStyle = '#ff6600';
+      ctx.beginPath();
+      ctx.moveTo(-8, playerH/2 - 5);
+      ctx.lineTo(0, playerH/2 + 15 + Math.random() * 10);
+      ctx.lineTo(8, playerH/2 - 5);
+      ctx.closePath();
+      ctx.fill();
+      
+      ctx.restore();
+      
+      // 繪製控制提示
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
+      ctx.font = '14px Microsoft JhengHei';
+      ctx.textAlign = 'center';
+      ctx.fillText('傾斜手機控制戰機', canvas.width/2, canvas.height - 20);
+    }
+
+    // 防止頁面滾動
+    document.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+  </script>
+</body>
+</html>
